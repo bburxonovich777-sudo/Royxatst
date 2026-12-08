@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>15s Captcha Tekshiruvi</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #060911;
+      color: #e6f7ff;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 350px;
+      background: #0d1322;
+      border: 1px solid rgba(0, 210, 255, 0.45);
+      border-radius: 18px;
+      padding: 22px;
+      box-shadow: 0 0 28px rgba(0, 210, 255, 0.14);
+      text-align: center;
+    }
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      font-size: 13px;
+    }
+    .badge {
+      color: #00d2ff;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+    }
+    .timer {
+      background: rgba(0, 210, 255, 0.12);
+      border: 1px solid rgba(0, 210, 255, 0.4);
+      color: #00d2ff;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .timer.danger {
+      background: rgba(255, 77, 77, 0.16);
+      border-color: rgba(255, 77, 77, 0.6);
+      color: #ff6b6b;
+    }
+    h2 {
+      margin: 4px 0 6px;
+      font-size: 19px;
+      color: #ffffff;
+    }
+    .desc {
+      margin: 0 0 16px;
+      font-size: 13px;
+      color: #93a8c4;
+      line-height: 1.4;
+    }
+    .captcha-box {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    canvas {
+      border-radius: 10px;
+      border: 1px solid rgba(0, 210, 255, 0.35);
+      background: #070b14;
+    }
+    .refresh-btn {
+      background: #131c31;
+      color: #00d2ff;
+      border: 1px solid rgba(0, 210, 255, 0.35);
+      border-radius: 10px;
+      width: 44px;
+      height: 50px;
+      font-size: 18px;
+      cursor: pointer;
+    }
+    input {
+      width: 100%;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(0, 210, 255, 0.35);
+      background: #070b14;
+      color: #fff;
+      font-size: 17px;
+      text-align: center;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      outline: none;
+      margin-bottom: 12px;
+    }
+    input:focus {
+      border-color: #00d2ff;
+      box-shadow: 0 0 0 2px rgba(0, 210, 255, 0.2);
+    }
+    .submit-btn {
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 11px;
+      background: #00d2ff;
+      color: #041018;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .submit-btn:disabled,
+    input:disabled,
+    .refresh-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    #status {
+      margin-top: 12px;
+      min-height: 20px;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .ok { color: #22e584; }
+    .err { color: #ff6b6b; }
+    .info { color: #00d2ff; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="top-bar">
+      <span class="badge">ANTI-NAKRUTKA</span>
+      <span id="timer" class="timer">15s</span>
+    </div>
+
+    <h2>Xavfsizlik tekshiruvi</h2>
+    <p class="desc">Rasmdagi kodni kiriting va <b>+998</b> raqamingizni tasdiqlang.</p>
+
+    <div class="captcha-box">
+      <canvas id="captchaCanvas" width="190" height="50"></canvas>
+      <button type="button" id="refreshBtn" class="refresh-btn" title="Yangilash">↻</button>
+    </div>
+
+    <input
+      type="text"
+      id="captchaInput"
+      maxlength="6"
+      placeholder="KODNI YOZING"
+      autocomplete="off"
+    />
+
+    <button type="button" id="verifyBtn" class="submit-btn">
+      Tasdiqlash va Raqam ulashish
+    </button>
+
+    <div id="status" class="info"></div>
+  </div>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
+
+    const canvas = document.getElementById("captchaCanvas");
+    const ctx = canvas.getContext("2d");
+    const inputEl = document.getElementById("captchaInput");
+    const verifyBtn = document.getElementById("verifyBtn");
+    const refreshBtn = document.getElementById("refreshBtn");
+    const timerEl = document.getElementById("timer");
+    const statusEl = document.getElementById("status");
+
+    let currentCode = "";
+    let timeLeft = 15;
+    let expired = false;
+
+    function randomCode(len = 5) {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      let res = "";
+      for (let i = 0; i < len; i++) {
+        res += chars[Math.floor(Math.random() * chars.length)];
+      }
+      return res;
+    }
+
+    function drawCaptcha() {
+      currentCode = randomCode(5);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Fon va shovqin chiziqlar
+      ctx.fillStyle = "#070b14";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let i = 0; i < 7; i++) {
+        ctx.strokeStyle = i % 2 === 0 ? "rgba(0, 210, 255, 0.25)" : "rgba(255, 255, 255, 0.12)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(Math.random() * canvas.width, Math.random() * canvas.height);
+        ctx.lineTo(Math.random() * canvas.width, Math.random() * canvas.height);
+        ctx.stroke();
+      }
+
+      // Harflarni biroz qiyshaytirib chizish
+      for (let i = 0; i < currentCode.length; i++) {
+        const ch = currentCode[i];
+        const x = 24 + i * 31;
+        const y = 32 + (Math.random() * 6 - 3);
+        const angle = (Math.random() * 0.36 - 0.18);
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        ctx.font = "bold 24px monospace";
+        ctx.fillStyle = i % 2 === 0 ? "#00d2ff" : "#ffffff";
+        ctx.fillText(ch, -7, 0);
+        ctx.restore();
+      }
+
+      // Nuqtalar
+      for (let i = 0; i < 25; i++) {
+        ctx.fillStyle = "rgba(0, 210, 255, 0.45)";
+        ctx.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 2, 2);
+      }
+    }
+
+    function lockExpired() {
+      expired = true;
+      timerEl.textContent = "0s";
+      timerEl.classList.add("danger");
+      inputEl.disabled = true;
+      verifyBtn.disabled = true;
+      refreshBtn.disabled = true;
+      statusEl.className = "err";
+      statusEl.textContent = "Vaqt tugadi (15 soniya). Kanalga qaytish mumkin emas.";
+    }
+
+    const countdown = setInterval(() => {
+      if (expired) {
+        clearInterval(countdown);
+        return;
+      }
+      timeLeft -= 1;
+      if (timeLeft <= 5) {
+        timerEl.classList.add("danger");
+      }
+      if (timeLeft <= 0) {
+        clearInterval(countdown);
+        lockExpired();
+      } else {
+        timerEl.textContent = `${timeLeft}s`;
+      }
+    }, 1000);
+
+    refreshBtn.addEventListener("click", () => {
+      if (expired) return;
+      drawCaptcha();
+      inputEl.value = "";
+      statusEl.className = "info";
+      statusEl.textContent = "Yangi kod chizildi.";
+    });
+
+    verifyBtn.addEventListener("click", () => {
+      if (expired) return;
+
+      const typed = inputEl.value.trim().toUpperCase();
+      if (typed !== currentCode) {
+        statusEl.className = "err";
+        statusEl.textContent = "Kod noto'g'ri! Qayta tekshiring yoki ↻ bosing.";
+        drawCaptcha();
+        inputEl.value = "";
+        return;
+      }
+
+      if (!tg || typeof tg.requestContact !== "function") {
+        statusEl.className = "err";
+        statusEl.textContent = "Faqat Telegram ichidagi Web App orqali ishlaydi.";
+        return;
+      }
+
+      statusEl.className = "info";
+      statusEl.textContent = "Kod to'g'ri! Endi raqamingizni ulashing...";
+
+      tg.requestContact((shared) => {
+        if (expired) return;
+        if (shared) {
+          clearInterval(countdown);
+          statusEl.className = "ok";
+          statusEl.textContent = "Raqam yuborildi! Tekshirilmoqda...";
+          setTimeout(() => tg.close(), 900);
+        } else {
+          statusEl.className = "err";
+          statusEl.textContent = "Raqamni ulashmasangiz kanalga kira olmaysiz!";
+        }
+      });
+    });
+
+    drawCaptcha();
+  </script>
+</body>
+</html>
